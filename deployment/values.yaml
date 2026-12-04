@@ -8,7 +8,7 @@ readinessProbe:
   initialDelaySeconds: 10
   periodSeconds: 5
 config:
-  JDK_JAVA_OPTIONS: "-XX:+UseG1GC -XX:MaxRAMPercentage=60.0"
+  JDK_JAVA_OPTIONS: "-XX:+UseG1GC -XX:MaxRAMPercentage=60.0 -XX:+UseCompactObjectHeaders"
   FRONTEND_NOTIFICATION_SERVICE_HOST: "notification-frontend"
   FRONTEND_NOTIFICATION_SERVICE_PASSWORD: ""
   FRONTEND_NOTIFICATION_SERVICE_PORT: "80"
