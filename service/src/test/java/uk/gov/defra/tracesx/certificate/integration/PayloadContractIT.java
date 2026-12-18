@@ -2,7 +2,7 @@ package uk.gov.defra.tracesx.certificate.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockserver.model.HttpRequest.request;
-import static org.mockserver.model.HttpResponse.response;
+import static org.mockserver.verify.VerificationTimes.never;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -12,15 +12,14 @@ import java.nio.file.Path;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.EntityExchangeResult;
 
 /**
  * Pins every response the service sends, so that a framework or library upgrade can't change
- * them unnoticed: a plain certificate, a styled one that loads its stylesheet and image from the
- * frontend (a MockServer), and the requests the service rejects. The status, content type,
+ * them unnoticed: a plain certificate, a styled one using the bundled stylesheet and watermark,
+ * and the requests the service rejects. The status, content type,
  * Content-Disposition and body are compared with {@code integration/payload/<name>.txt}.
  *
  * <p>PDFs are compared byte for byte (as ISO-8859-1, so every byte round-trips) after masking
@@ -42,69 +41,64 @@ class PayloadContractIT extends IntegrationBase {
   private static final Pattern ERROR_TIMESTAMP = Pattern.compile(
       "\"timestamp\":\"\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}\\+00:00\"");
 
-  @Value("${frontendNotification.service.url}")
-  private String frontendUrl;
-
   @BeforeEach
   void setUp() {
     givenUserHasPermissions("certificate.create");
   }
 
   @Test
-  void plainCertificate() {
-    send("plain", REFERENCE, "<p>hello world</p>", "");
+  void plainCertificateWithoutUrl() {
+    send("plain", REFERENCE, "<p>hello world</p>");
   }
 
   @Test
-  void styledCertificate() {
-    usingStub()
-        .when(request().withMethod("GET").withPath("/public/stylesheets/certificate.css"))
-        .respond(response().withHeader("Content-Type", "text/css").withStatusCode(200)
-            .withBody("body { font-family: 'Times New Roman'; } th { font-weight: bold; }"));
-    usingStub()
-        .when(request().withMethod("GET").withPath("/public/images/statuses/draft.png"))
-        .respond(response().withHeader("Content-Type", "image/png").withStatusCode(200)
-            .withBody("draft.png"));
+  void plainCertificateWithEmptyUrl() {
+    send("plain", REFERENCE, "<p>hello world</p>", "?url=");
+  }
 
-    send("styled", REFERENCE, readResource("integration/certificate.html"), frontendUrl);
+  @Test
+  void styledCertificateWithoutUrl() throws IOException {
+    send("styled", REFERENCE, certificateHtml());
+  }
+
+  @Test
+  void styledCertificateIgnoresLegacyUrl() throws IOException {
+    send("styled", REFERENCE, certificateHtml(), "?url=" + MOCK_SERVER_CONTAINER.getEndpoint());
+
+    usingStub().verify(request().withPath("/public/.*"), never());
   }
 
   @Test
   void draftReference() {
-    send("draft_reference", "DRAFT.GB.2026.1234567", "<p>draft</p>", "");
+    send("draft_reference", "DRAFT.GB.2026.1234567", "<p>draft</p>");
   }
 
   @Test
   void invalidReference() {
-    send("invalid_reference", "CHEDA.INVALID.2018.1234567", "<p>hello world</p>", "");
+    send("invalid_reference", "CHEDA.INVALID.2018.1234567", "<p>hello world</p>");
   }
 
   @Test
   void invalidHtml() {
-    send("invalid_html", REFERENCE, "<p hello world", "");
-  }
-
-  @Test
-  void missingUrl() {
-    EntityExchangeResult<byte[]> result = webClient("AnaAdams").post()
-        .uri("/certificate/" + REFERENCE)
-        .contentType(MediaType.TEXT_HTML)
-        .bodyValue("<p>hello world</p>")
-        .exchange().expectBody().returnResult();
-    assertPayload("missing_url.txt", describe(result));
+    send("invalid_html", REFERENCE, "<p hello world");
   }
 
   @Test
   void resourceOnAnotherHost() {
-    send("resource_on_another_host", REFERENCE,
-        "<html><head><link href=\"http://elsewhere.example/style.css\" rel=\"stylesheet\" />"
-            + "</head><body><p>hello</p></body></html>",
-        frontendUrl);
+    String html = "<html><head><link href=\"" + MOCK_SERVER_CONTAINER.getEndpoint()
+        + "/style.css\" rel=\"stylesheet\" /></head><body><p>hello</p></body></html>";
+    send("resource_on_another_host", REFERENCE, html);
+
+    usingStub().verify(request().withPath("/style.css"), never());
   }
 
-  private void send(String name, String reference, String html, String url) {
+  private void send(String name, String reference, String html) {
+    send(name, reference, html, "");
+  }
+
+  private void send(String name, String reference, String html, String query) {
     EntityExchangeResult<byte[]> result = webClient("AnaAdams").post()
-        .uri("/certificate/" + reference + "?url=" + url)
+        .uri("/certificate/" + reference + query)
         .contentType(MediaType.TEXT_HTML)
         .bodyValue(html)
         .exchange().expectBody().returnResult();
@@ -132,17 +126,6 @@ class PayloadContractIT extends IntegrationBase {
   private static String mask(Pattern pattern, String body, String replacement) {
     assertThat(body).containsPattern(pattern);
     return pattern.matcher(body).replaceAll(replacement);
-  }
-
-  private static String readResource(String name) {
-    try (InputStream in = PayloadContractIT.class.getClassLoader().getResourceAsStream(name)) {
-      if (in == null) {
-        throw new IllegalStateException("Not on the test classpath: " + name);
-      }
-      return new String(in.readAllBytes(), StandardCharsets.UTF_8);
-    } catch (IOException exception) {
-      throw new IllegalStateException("Failed to read " + name, exception);
-    }
   }
 
   private static void assertPayload(String expectedFile, String actual) {

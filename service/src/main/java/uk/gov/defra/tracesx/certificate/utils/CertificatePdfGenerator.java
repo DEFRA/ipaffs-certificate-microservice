@@ -6,7 +6,6 @@ import com.openhtmltopdf.outputdevice.helper.BaseRendererBuilder;
 import com.openhtmltopdf.pdfboxout.PdfBoxRenderer;
 import com.openhtmltopdf.pdfboxout.PdfRendererBuilder;
 import java.io.ByteArrayOutputStream;
-import java.net.URI;
 import java.util.Locale;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDDocumentCatalog;
@@ -25,28 +24,27 @@ public class CertificatePdfGenerator {
 
   private final FontFile fontFile;
   private final FontFile fontFileBold;
-  private final PdfHttpProvider httpProvider;
+  private final CertificateAssets assets = new CertificateAssets();
 
-  public CertificatePdfGenerator(FontFile fontFile, FontFile fontFileBold,
-      PdfHttpProvider httpProvider) {
-    this.httpProvider = httpProvider;
+  public CertificatePdfGenerator(FontFile fontFile, FontFile fontFileBold) {
     notNull(fontFile, "fontFile is required");
     this.fontFile = fontFile;
     this.fontFileBold = fontFileBold;
   }
 
-  public byte[] createPdf(String htmlContent, URI baseUri) {
+  public byte[] createPdf(String htmlContent) {
     try {
       long start = System.currentTimeMillis();
       try (ByteArrayOutputStream os = new ByteArrayOutputStream()) {
         PdfRendererBuilder builder = new PdfRendererBuilder();
-        builder.withHtmlContent(htmlContent, baseUri.toString());
+        builder.withHtmlContent(htmlContent, "");
+        builder.useUriResolver(assets);
+        builder.useProtocolsStreamImplementation(assets, CertificateAssets.PROTOCOL);
         builder.useFastMode();
         builder.usePdfUaAccessbility(true);
         builder.useFont(fontFile.getInputStreamSupplier(), fontFile.getName());
         builder.useFont(fontFileBold.getInputStreamSupplier(), fontFileBold.getName(),
             500, BaseRendererBuilder.FontStyle.NORMAL, true);
-        builder.useHttpStreamImplementation(httpProvider);
         builder.toStream(os);
         PdfBoxRenderer pdfBoxRenderer = builder.buildPdfRenderer();
         PDDocument pdDocument = pdfBoxRenderer.getPdfDocument();

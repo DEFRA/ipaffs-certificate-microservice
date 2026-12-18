@@ -49,11 +49,6 @@ permissions:
     readTimeout: 3000
   security:
     token-feature-switch: false
-frontendNotification:
-  service:
-    scheme: ${FRONTEND_NOTIFICATION_SERVICE_SCHEME}
-    host: ${FRONTEND_NOTIFICATION_SERVICE_HOST}
-    port: ${FRONTEND_NOTIFICATION_SERVICE_PORT}
 service:
   security:
     token-feature-switch: false
