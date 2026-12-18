@@ -40,6 +40,6 @@ public class API {
   }
 
   public static String createUrl() {
-    return "/certificate/" + REFERENCE + "?url=http://somewebsite.com/certificate/001";
+    return "/certificate/" + REFERENCE;
   }
 }

@@ -4,8 +4,9 @@ import static org.mockserver.model.HttpRequest.request;
 import static org.mockserver.model.HttpResponse.response;
 import static org.testcontainers.utility.DockerImageName.parse;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -53,11 +54,8 @@ abstract class IntegrationBase {
 
   private MockServerClient mockServerClient;
 
-  static final List<String> SERVICES_TO_MOCK =
-      List.of(
-          "permissions",
-          "frontendNotification"
-      );
+  // With the embedded fonts and watermark the styled PDF can exceed the default 256 KiB.
+  static final int PDF_BUFFER_SIZE = 1024 * 1024;
 
   static final Network NETWORK = Network.newNetwork();
 
@@ -89,12 +87,8 @@ abstract class IntegrationBase {
   @DynamicPropertySource
   static void setupContextValues(DynamicPropertyRegistry registry) {
 
-    // Service API urls
-    SERVICES_TO_MOCK.forEach(
-        service ->
-          registry.add("%s.service.url".formatted(service),
-              () -> "%s/%s/".formatted(MOCK_SERVER_CONTAINER.getEndpoint(), service)));
-
+    registry.add("permissions.service.url",
+        () -> MOCK_SERVER_CONTAINER.getEndpoint() + "/permissions/");
 
     // Oauth Server container config
     registry.add("auth-api.url",
@@ -159,9 +153,15 @@ abstract class IntegrationBase {
         .orElseThrow();
   }
 
+  String certificateHtml() throws IOException {
+    return resourceLoader.getResource("classpath:integration/certificate.html")
+        .getContentAsString(StandardCharsets.UTF_8);
+  }
+
   WebTestClient webClient(String clientType) {
 
     return WebTestClient.bindToServer()
+        .codecs(configurer -> configurer.defaultCodecs().maxInMemorySize(PDF_BUFFER_SIZE))
         .baseUrl("http://localhost:%d".formatted(port))
         .defaultHeader("Authorization", "Bearer " + getToken(clientType))
         .defaultHeader("Content-Type", "application/json")

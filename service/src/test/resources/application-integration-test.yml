@@ -18,8 +18,3 @@ monitoring:
   type: log
   event-hub:
     environment: dev
-
-frontendNotification:
-  service:
-    scheme: http
-    host: localhost
