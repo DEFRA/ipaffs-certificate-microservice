@@ -1,4 +1,9 @@
 service: certificate-service
+
+networkPolicy:
+  allowedCallers:
+    - notification-frontend
+
 container:
   replicas: 1
 readinessProbe:
