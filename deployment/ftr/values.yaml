@@ -1,0 +1,3 @@
+# Feature namespaces inherit DEV values, so keep them at one replica.
+container:
+  replicas: 1

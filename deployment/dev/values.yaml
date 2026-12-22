@@ -1,1 +1,3 @@
-{}
+# DEV runs two replicas so multi replica behaviour is exercised before TST.
+container:
+  replicas: 2
