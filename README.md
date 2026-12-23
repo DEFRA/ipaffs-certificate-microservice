@@ -2,14 +2,14 @@
 
 ## Introduction
 
-Certificate service API used to store and retrieve certificate PDFs.  
-The Certificate service API is written using the Spring Boot framework and has been created from the maven archetype
+Certificate service converts certificate HTML into a PDF attachment. Notification frontend
+renders the HTML and handles the browser preview. The service packages all PDF assets locally.
 
 ### Dependencies
 
 In order to run the service you will need the following dependencies
 
-- JDK v21
+- JDK v25
 - Maven v3
 
 ## Secret scanning
@@ -31,8 +31,6 @@ From the service directory, run with:
 
 ```mvn spring-boot:run```
 
-***For this service to work you need running frontend-notification-microservice.***
-
 ### Manual testing
 Manually test endpoint
 
@@ -40,9 +38,39 @@ Manually test endpoint
     
 And test endpoints with [appropriate security headers](https://eaflood.atlassian.net/wiki/spaces/IM/pages/1171489028/Generating+Security+Headers+for+Backend+Calls+in+Development)
     
-    POST http://localhost:6060/certificate/{REFERENCE NUMBER}?url={URL_TO_FRONTEND}
-    with body containing:
-    certificateHtmlPayload
+    POST http://localhost:6060/certificate/{REFERENCE NUMBER}
+    Content-Type: text/html
+
+Use the certificate HTML as the request body. The caller needs `certificate.create`.
+Older clients can still send the `url` query parameter. The service ignores it.
+
+### Certificate print assets
+
+The PDF renderer maps the certificate stylesheet, checkbox, logo and status image paths under
+`/public/` to `service/src/main/resources/certificate-assets/`. It ignores cache-busting
+queries such as `?v=1.0.0` and skips all other resources. The existing fonts are also bundled.
+
+The print assets match
+[Notification frontend at 86dd2db](https://github.com/DEFRA/ipaffs-frontend-notification/tree/86dd2db9ff6cc54ee5e7052a0b843324bb3bddd0/service/src/assets).
+When the print design changes, update the PDF assets alongside the preview.
+
+1. In the frontend's `service` directory, use the locked Sass version (currently 1.108.1)
+   and the same compressed output as `build-assets.sh`. Expanded CSS can change PDF borders.
+   Omit the browser source map.
+
+   ```sh
+   node_modules/.bin/sass --load-path=node_modules --no-source-map --style compressed \
+     src/assets/sass/pages/_certificate.scss certificate.css
+   ```
+
+2. Copy the result to `certificate-assets/stylesheets/certificate.css`. Copy any changed
+   `src/assets/images/icon-check.png`, `defra_logo.png` or `statuses/*.png` into the matching
+   subdirectories of `certificate-assets/images/`. Update `CertificateAssets` and its tests
+   if the frontend introduces a new asset path.
+3. Run `mvn verify` in this repository's `service` directory. Compare blank and populated
+   certificates against the previous output. If the design intentionally changes the styled
+   PDF, review `target/payload-actual/styled.txt` before updating the corresponding fixture
+   in `src/test/resources/integration/payload/`.
 
 ### Unit tests
 
@@ -75,9 +103,6 @@ PROTOCOL
 SECURITY_JWT_JWKS
 SECURITY_JWT_ISS
 SECURITY_JWT_AUD
-FRONTEND_NOTIFICATION_SERVICE_SCHEME
-FRONTEND_NOTIFICATION_SERVICE_HOST
-FRONTEND_NOTIFICATION_SERVICE_PORT
 ENV_DOMAIN
 ```
 
@@ -116,8 +141,5 @@ export PROTOCOL=https
 export SECURITY_JWT_JWKS
 export SECURITY_JWT_ISS
 export SECURITY_JWT_AUD
-export FRONTEND_NOTIFICATION_SERVICE_SCHEME
-export FRONTEND_NOTIFICATION_SERIVCE_HOST
-export FRONTEND_NOTIFICATION_SERVICE_PORT
 export ENV_DOMAIN
    ```

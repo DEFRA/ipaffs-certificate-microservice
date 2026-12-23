@@ -1,8 +1,6 @@
 package uk.gov.defra.tracesx.certificate.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockserver.model.HttpRequest.request;
-import static org.mockserver.model.HttpResponse.response;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -90,29 +88,14 @@ class ImageSmokeIT extends IntegrationBase {
         .jsonPath("$.status").isEqualTo("UP");
   }
 
-  // Renders the certificate fixture, fetching its stylesheet and image from the (mocked) frontend.
-  // The stylesheet asks for the Times New Roman font bundled in the jar, which the PDF must embed,
-  // so this checks font rendering works on the distroless image.
   @Test
-  void rendersACertificatePdfWithTheBundledFontsForAnAuthorisedUser() throws IOException {
-    // IntegrationBase doesn't reset MockServer between tests, and CertificateServiceIT stubs the
-    // same stylesheet, so start from a clean slate
-    usingStub().reset();
+  void rendersACertificatePdfWithBundledFontsAndWatermarkForAnAuthorisedUser() throws IOException {
     givenUserHasPermissions("certificate.create");
-    usingStub()
-        .when(request().withMethod("GET").withPath("/public/stylesheets/certificate.css"))
-        .respond(response().withHeader("Content-Type", "text/css")
-            .withBody("body { font-family: \"Times New Roman\"; } b { font-weight: bold; }"));
-    usingStub()
-        .when(request().withMethod("GET").withPath("/public/images/statuses/draft.png"))
-        .respond(response().withHeader("Content-Type", "image/png").withBody("draft.png"));
-    String html = new String(resourceLoader.getResource("classpath:integration/certificate.html")
-        .getInputStream().readAllBytes(), StandardCharsets.UTF_8);
 
     byte[] pdf = serviceClient()
-        .post().uri("/certificate/{reference}?url={url}", REFERENCE, frontendUrl())
+        .post().uri("/certificate/{reference}", REFERENCE)
         .header("Authorization", "Bearer " + getToken("AnaAdams"))
-        .bodyValue(html)
+        .bodyValue(certificateHtml())
         .exchange()
         .expectStatus().isOk()
         .expectBody(byte[].class)
@@ -122,7 +105,7 @@ class ImageSmokeIT extends IntegrationBase {
     String content = new String(pdf, StandardCharsets.ISO_8859_1);
     assertThat(content).startsWith("%PDF-");
     // A subset of the bundled "Times New Roman.ttf", whose PostScript name is Times-Roman
-    assertThat(content).contains("+Times-Roman");
+    assertThat(content).contains("+Times-Roman", "/Subtype /Image");
     // Logged for every text run when the requested font family can't be resolved
     assertThat(service.getLogs()).doesNotContain("Font list is empty");
   }
@@ -130,7 +113,7 @@ class ImageSmokeIT extends IntegrationBase {
   @Test
   void rejectsAnUnauthenticatedRequest() {
     serviceClient()
-        .post().uri("/certificate/{reference}?url={url}", REFERENCE, frontendUrl())
+        .post().uri("/certificate/{reference}", REFERENCE)
         .bodyValue("<p>hello world</p>")
         .exchange()
         .expectStatus().isUnauthorized();
@@ -171,11 +154,6 @@ class ImageSmokeIT extends IntegrationBase {
   private record DockerResult(int exitCode, String output) {
   }
 
-  // The frontend the service fetches certificate stylesheets and images from
-  private static String frontendUrl() {
-    return "http://%s:%d/".formatted(MOCK_SERVER_ALIAS, MockServerContainer.PORT);
-  }
-
   private Map<String, String> serviceEnvironment() {
     String oauth = "http://%s:%d".formatted(OAUTH_ALIAS, 8080);
     String mockServer = "http://%s:%d".formatted(MOCK_SERVER_ALIAS, MockServerContainer.PORT);
@@ -187,14 +165,12 @@ class ImageSmokeIT extends IntegrationBase {
             OAUTH_CONTAINER.getHost(), OAUTH_CONTAINER.getMappedPort(8080)),
         "JWT_AUDIENCE", "integration-test",
         "PERMISSIONS_SERVICE_URL", mockServer + "/permissions/",
-        "FRONTEND_NOTIFICATION_SERVICE_SCHEME", "http",
-        "FRONTEND_NOTIFICATION_SERVICE_HOST", MOCK_SERVER_ALIAS,
-        "FRONTEND_NOTIFICATION_SERVICE_PORT", String.valueOf(MockServerContainer.PORT),
         "MONITORING_TYPE", "log");
   }
 
   private WebTestClient serviceClient() {
     return WebTestClient.bindToServer()
+        .codecs(configurer -> configurer.defaultCodecs().maxInMemorySize(PDF_BUFFER_SIZE))
         .baseUrl("http://%s:%d".formatted(service.getHost(), service.getMappedPort(SERVICE_PORT)))
         .defaultHeader("INS-ConversationId", UUID.randomUUID().toString())
         .build();
